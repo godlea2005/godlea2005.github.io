@@ -500,7 +500,8 @@ export const createProductionAnalyzeHandler = (dependencies: {
   return createAnalyzeCommerceHandler({
     allowedOrigins: parseAllowedOrigins(dependencies.getEnv('ALLOWED_ORIGINS')),
     createUserClient: (authorization) => dependencies.createClient(url, publishableKey, {
-      global: { headers: { authorization } },
+      // Match the SDK's exact key so getUser(token) replaces rather than duplicates it.
+      global: { headers: { Authorization: authorization } },
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     }),
     processGeneration,

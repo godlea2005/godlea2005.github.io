@@ -328,7 +328,7 @@ test('handler rejects missing, invalid, and anonymous authentication with safe 4
   assertEquals(missingResponse.status, 401)
 
   for (const userResult of [
-    { data: { user: null }, error: new Error('provider token detail') },
+    { data: { user: null }, error: { status: 401, message: 'provider token detail' } },
     { data: { user: { id: USER_ID, is_anonymous: true } }, error: null },
   ]) {
     const harness = createHarness({ userResult })

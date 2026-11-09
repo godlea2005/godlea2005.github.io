@@ -420,8 +420,11 @@ const reserveError = (error: unknown) => {
   const value = isRecord(error) ? error : {}
   const code = typeof value.code === 'string' ? value.code : ''
   const message = typeof value.message === 'string' ? value.message.toLowerCase() : ''
-  if (code === '28000' || code === '42501') {
+  if (code === '28000') {
     return { status: 401, code: 'AUTH_REQUIRED', message: '请登录后再上传图片。' }
+  }
+  if (code === '42501') {
+    return { status: 403, code: 'SERVICE_ERROR', message: '上传服务权限异常，请稍后重试。' }
   }
   if (code === '54000' || /image limit/.test(message)) {
     return { status: 409, code: 'IMAGE_LIMIT_REACHED', message: '该项目的图片数量已达上限。' }
@@ -599,9 +602,16 @@ export const createCommerceUploadHandler = (dependencies: {
   } catch {
     return errorResponse(500, 'SERVICE_ERROR', '上传服务暂时不可用，请稍后重试。', cors.headers)
   }
-  const auth = await client.auth.getUser(token).catch(() => ({ data: { user: null }, error: true }))
+  const auth = await client.auth.getUser(token).catch((error: unknown) => ({ data: { user: null }, error }))
+  if (auth.error) {
+    const status = isRecord(auth.error) ? auth.error.status : undefined
+    if (status !== 400 && status !== 401 && status !== 403 && status !== 422) {
+      return errorResponse(503, 'SERVICE_ERROR', '上传服务暂时无法验证登录状态，请稍后重试。', cors.headers)
+    }
+    return errorResponse(401, 'AUTH_REQUIRED', '请登录后再上传图片。', cors.headers)
+  }
   const user = auth.data.user
-  if (auth.error || !user || user.is_anonymous) {
+  if (!user || user.is_anonymous) {
     return errorResponse(401, 'AUTH_REQUIRED', '请登录后再上传图片。', cors.headers)
   }
 
@@ -799,7 +809,8 @@ export const createProductionCommerceUploadHandler = (dependencies: {
   return createCommerceUploadHandler({
     allowedOrigins: parseAllowedOrigins(dependencies.getEnv('ALLOWED_ORIGINS')),
     createUserClient: (authorization) => dependencies.createClient(url, publishableKey, {
-      global: { headers: { authorization } },
+      // Match the SDK's exact key so getUser(token) replaces rather than duplicates it.
+      global: { headers: { Authorization: authorization } },
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     }),
     serviceClient,
