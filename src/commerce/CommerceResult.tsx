@@ -1,21 +1,35 @@
-import { useEffect, useRef, useState } from 'react'
-import type { CommerceResult as CommerceResultData, Confidence, HeroDirection } from './types'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { CommerceAnalysisPanel, CommerceDetailPanel, CommerceHeroPanel, CommerceReviewPanel, confidenceLabels } from './CommerceResultPanels'
+import type { CommerceResultContext } from './commerceRunMachine'
+import type { CommercePlatform, CommerceResult as CommerceResultData, HeroDirection } from './types'
 
 type CopyState = { key: string; kind: 'success' | 'error'; message: string } | null
 
 export type CommerceResultProps = {
   result: CommerceResultData
+  project?: CommerceResultContext | null
+  notice?: string
+  onBack?: () => void
   onRerunDirection?: (direction: HeroDirection, index: number) => void
   rerunDisabled?: boolean
   rerunDisabledReason?: string
   onPrint?: () => void
 }
 
-const confidenceLabels: Record<Confidence, string> = {
-  confirmed: '已确认',
-  inferred: 'AI 推测',
-  'needs-confirmation': '待确认',
+const platformLabels: Record<CommercePlatform, string> = {
+  ozon: 'Ozon',
+  wildberries: 'Wildberries',
+  douyin: '抖音',
+  'taobao-tmall': '淘宝 / 天猫',
 }
+
+const tabs = [
+  { id: 'hero', label: '主图' },
+  { id: 'detail', label: '详情' },
+  { id: 'analysis', label: '分析' },
+  { id: 'review', label: '核对' },
+] as const
+type ResultTab = typeof tabs[number]['id']
 
 const lines = (values: string[], empty = '无') => values.length > 0 ? values.map((value) => `- ${value}`).join('\n') : `- ${empty}`
 
@@ -109,7 +123,18 @@ export const commerceResultToMarkdown = (source: CommerceResultData): string => 
   return sections.join('\n').trim()
 }
 
-export function CommerceResult({ result, onRerunDirection, rerunDisabled = false, rerunDisabledReason = '', onPrint }: CommerceResultProps) {
+export function CommerceResult(props: CommerceResultProps) {
+  return <CommerceResultView key={props.project?.key ?? 'visual-result'} {...props} />
+}
+
+function CommerceResultView({ result, project, notice, onBack, onRerunDirection, rerunDisabled = false, rerunDisabledReason = '', onPrint }: CommerceResultProps) {
+  const [activeTab, setActiveTab] = useState<ResultTab>('hero')
+  const [heroIndex, setHeroIndex] = useState(0)
+  const [frameIndex, setFrameIndex] = useState(0)
+  const scopeId = useId()
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const safeResult = useMemo(() => sanitizeResultForCopy(result), [result])
+  const fullDocument = useMemo(() => commerceResultToMarkdown(result), [result])
   const [copyState, setCopyState] = useState<CopyState>(null)
   const feedbackTimer = useRef<number | null>(null)
   const copyRequest = useRef(0)
@@ -127,105 +152,107 @@ export function CommerceResult({ result, onRerunDirection, rerunDisabled = false
   const copy = async (key: string, value: string) => {
     const request = ++copyRequest.current
     if (feedbackTimer.current !== null) window.clearTimeout(feedbackTimer.current)
+    setCopyState(null)
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
       await navigator.clipboard.writeText(value)
       if (!mounted.current || request !== copyRequest.current) return
       setCopyState({ key, kind: 'success', message: '已复制' })
+      feedbackTimer.current = window.setTimeout(() => setCopyState((current) => current?.key === key ? null : current), 2200)
     } catch {
       if (!mounted.current || request !== copyRequest.current) return
-      setCopyState({ key, kind: 'error', message: '复制失败，请手动选择并复制内容。' })
+      setCopyState({ key, kind: 'error', message: key === 'whole' ? '复制失败，可从下方手动复制。' : '复制失败，请手动选择并复制内容。' })
     }
-    feedbackTimer.current = window.setTimeout(() => setCopyState((current) => current?.key === key ? null : current), 2200)
   }
 
   const feedback = (key: string) => copyState?.key === key
     ? <span className="commerce-copy-feedback" role={copyState.kind === 'error' ? 'alert' : 'status'}>{copyState.message}</span>
     : null
 
+  const displayName = project?.name.trim() ? publicText(project.name) : '视觉方案'
+  const tabId = (id: ResultTab) => `${scopeId}-tab-${id}`
+  const panelId = (id: ResultTab) => `${scopeId}-panel-${id}`
+  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
+      : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
+        : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : null
+    if (next === null) return
+    event.preventDefault()
+    setActiveTab(tabs[next].id)
+    tabRefs.current[next]?.focus()
+  }
+
+  const copyControl = (key: string, label: string, value: string, primary = false) =>
+    <div className="commerce-console-copy">
+      <button type="button" data-primary={primary || undefined} onClick={() => void copy(key, value)}>{label}</button>
+      {feedback(key)}
+    </div>
+
+  const counts: Partial<Record<ResultTab, number>> = { hero: safeResult.heroDirections.length, detail: safeResult.detailFrames.length, review: safeResult.pendingConfirmations.length }
+  const selectedFrame = Math.min(frameIndex, Math.max(0, safeResult.detailFrames.length - 1))
   return <article className="commerce-result commerce-result-printable" aria-label="AI 电商视觉方案">
-    <header className="commerce-result-header">
-      <div><span>OUTPUT / STRATEGY FILE</span><h2>{result.productSummary}</h2></div>
-      <div className="commerce-result-actions commerce-print-hidden">
-        <button type="button" onClick={() => void copy('whole', commerceResultToMarkdown(result))}>复制整套方案</button>
-        <button type="button" onClick={onPrint ?? (() => window.print())}>打印方案</button>
-        {feedback('whole')}
-      </div>
-    </header>
-
-    <section className="commerce-result-section" data-result-section="confidence" aria-labelledby="result-confidence">
-      <header><span>01 / FACT SIGNAL</span><h3 id="result-confidence">信息可信度</h3></header>
-      <dl className="commerce-facts">{result.facts.map((fact, index) => <div key={`${fact.label}-${index}`}>
-        <dt>{fact.label}</dt><dd><span>{fact.value}</span><span data-confidence={fact.confidence}>{confidenceLabels[fact.confidence]}</span></dd>
-      </div>)}</dl>
-    </section>
-
-    <section className="commerce-result-section" data-result-section="audiences" aria-labelledby="result-audiences">
-      <header><span>02 / AUDIENCE</span><h3 id="result-audiences">用户与动机</h3></header>
-      <div className="commerce-audiences">{result.audiences.map((audience, index) => <article key={`${audience.segment}-${index}`}>
-        <strong>{audience.segment}</strong><p>{audience.motivation}</p>
-      </article>)}</div>
-    </section>
-
-    <section className="commerce-result-section" data-result-section="selling-points" aria-labelledby="result-selling-points">
-      <header><span>03 / PRIORITY</span><h3 id="result-selling-points">卖点优先级</h3></header>
-      <ol className="commerce-selling-points">{result.sellingPoints.map((item, index) => <li key={`${item.rank}-${item.point}-${index}`}>
-        <span>{String(item.rank).padStart(2, '0')}</span><div><strong>{item.point}</strong><p>{item.reason}</p></div><em data-confidence={item.confidence}>{confidenceLabels[item.confidence]}</em>
-      </li>)}</ol>
-    </section>
-
-    <section className="commerce-result-section" data-result-section="platform-strategy" aria-labelledby="result-platform">
-      <header><span>04 / PLATFORM</span><h3 id="result-platform">平台策略</h3></header>
-      <p className="commerce-strategy-lead">{result.platformStrategy.overview}</p>
-      <dl className="commerce-strategy-meta"><div><dt>信息密度</dt><dd>{result.platformStrategy.contentDensity}</dd></div><div><dt>内容语气</dt><dd>{result.platformStrategy.tone}</dd></div></dl>
-      <ul>{result.platformStrategy.complianceNotes.map((note, index) => <li key={`${note}-${index}`}>{note}</li>)}</ul>
-    </section>
-
-    <section className="commerce-result-section" data-result-section="hero-directions" aria-labelledby="result-heroes">
-      <header><span>05 / HERO SYSTEM</span><h3 id="result-heroes">三套主图方向</h3></header>
-      <div className="commerce-hero-directions">{result.heroDirections.map((direction, index) => {
-        const promptKey = `hero-${index}-prompt`
-        const negativeKey = `hero-${index}-negative`
-        return <article key={`${direction.title}-${index}`} aria-label={`主图方向 ${index + 1}：${direction.title}`}>
-          <div className="commerce-direction-index"><span>0{index + 1}</span><i /></div>
-          <h4>{direction.title}</h4><p className="commerce-direction-rationale">{direction.rationale}</p>
-          <dl>
-            <div><dt>构图</dt><dd>{direction.composition}</dd></div><div><dt>背景</dt><dd>{direction.background}</dd></div>
-            <div><dt>光线</dt><dd>{direction.lighting}</dd></div><div><dt>视觉焦点</dt><dd>{direction.visualFocus}</dd></div>
-            <div><dt>文案位置</dt><dd>{direction.copyPlacement}</dd></div><div><dt>色彩</dt><dd>{direction.palette.join(' / ')}</dd></div>
-            <div><dt>道具</dt><dd>{direction.props.join(' / ') || '无'}</dd></div>
-          </dl>
-          <div className="commerce-prompt-block"><span>IMAGE PROMPT</span><p>{direction.imagePrompt}</p><div className="commerce-copy-row commerce-print-hidden"><button type="button" onClick={() => void copy(promptKey, publicText(direction.imagePrompt))}>复制提示词</button>{feedback(promptKey)}</div></div>
-          <div className="commerce-prompt-block"><span>NEGATIVE PROMPT</span><p>{direction.negativePrompt}</p><div className="commerce-copy-row commerce-print-hidden"><button type="button" onClick={() => void copy(negativeKey, publicText(direction.negativePrompt))}>复制负面提示词</button>{feedback(negativeKey)}</div></div>
-          {onRerunDirection ? <button className="commerce-rerun commerce-print-hidden" type="button" disabled={rerunDisabled} title={rerunDisabled ? rerunDisabledReason : undefined} onClick={() => onRerunDirection(direction, index)}>基于此方向重做 <i aria-hidden="true">↗</i></button> : null}
-        </article>
-      })}</div>
-    </section>
-
-    <section className="commerce-result-section" data-result-section="detail-frames" aria-labelledby="result-frames">
-      <header><span>06 / STORYBOARD</span><h3 id="result-frames">详情分镜</h3></header>
-      <div className="commerce-detail-frames">{result.detailFrames.map((frame, index) => <article key={`${frame.order}-${index}`} aria-label={`详情分镜 ${frame.order}`}>
-        <span>{String(frame.order).padStart(2, '0')}</span><div><h4>{frame.purpose}</h4><p>{frame.visual}</p>
-          <div className="commerce-frame-copy"><div><small>{frame.copyTranslation ? '俄文文案' : '画面文案'}</small><strong lang={frame.copyTranslation ? 'ru' : undefined}>{frame.copy}</strong></div>
-          {frame.copyTranslation ? <div><small>中文解释</small><strong>{frame.copyTranslation}</strong></div> : null}</div>
-          <em>{frame.transition}</em>
+    <div className="commerce-console-screen commerce-print-hidden">
+      <header className="commerce-console-heading">
+        <div className="commerce-console-identity">
+          <div className="commerce-console-meta">
+            {project && <span className="commerce-console-platform">{platformLabels[project.platform]}</span>}
+            <span className="commerce-console-status" role="status">{notice || '视觉方案'}</span>
+          </div>
+          <h2 data-commerce-result-title tabIndex={-1} title={displayName}>{displayName}</h2>
         </div>
-      </article>)}</div>
-    </section>
+        <div className="commerce-result-actions commerce-print-hidden">
+          {onBack && <button type="button" onClick={onBack}>返回编辑</button>}
+          {copyControl('whole', '复制整套方案', fullDocument)}
+          <button type="button" onClick={onPrint ?? (() => window.print())}>打印方案</button>
+        </div>
+      </header>
+      {copyState?.key === 'whole' && copyState.kind === 'error' &&
+        <label className="commerce-console-export-fallback">整套方案文本
+          <textarea readOnly rows={7} value={fullDocument} />
+        </label>}
 
-    <section className="commerce-result-section" data-result-section="canvas" aria-labelledby="result-canvas">
-      <header><span>07 / SAFE AREA</span><h3 id="result-canvas">尺寸与安全区</h3></header>
-      <div className="commerce-canvas-list">{result.recommendedCanvas.map((canvas, index) => <article key={`${canvas.usage}-${index}`}><strong>{canvas.usage}</strong><span>{canvas.ratio}</span><span>{canvas.pixels}</span><p>{canvas.safeZone}</p></article>)}</div>
-    </section>
-
-    <section className="commerce-result-section" data-result-section="fidelity" aria-labelledby="result-fidelity">
-      <header><span>08 / FIDELITY</span><h3 id="result-fidelity">保真规则</h3></header>
-      <ul className="commerce-rule-list">{result.fidelityRules.map((rule, index) => <li key={`${rule}-${index}`}>{rule}</li>)}</ul>
-    </section>
-
-    <section className="commerce-result-section" data-result-section="confirmations" aria-labelledby="result-confirmations">
-      <header><span>09 / OPEN ITEMS</span><h3 id="result-confirmations">待确认项</h3></header>
-      {result.pendingConfirmations.length ? <ul className="commerce-rule-list commerce-confirmation-list">{result.pendingConfirmations.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ul> : <p className="commerce-empty-line">当前没有待确认项。</p>}
-    </section>
+      <div className="commerce-console-workspace">
+        <div className="commerce-console-tabs" role="tablist" aria-label="方案内容">
+          {tabs.map(({ id, label }, index) => <button
+            key={id}
+            ref={(node) => { tabRefs.current[index] = node }}
+            id={tabId(id)}
+            type="button"
+            role="tab"
+            aria-controls={panelId(id)}
+            aria-selected={activeTab === id}
+            tabIndex={activeTab === id ? 0 : -1}
+            onClick={() => setActiveTab(id)}
+            onKeyDown={(event) => onTabKeyDown(event, index)}
+          >{label}{counts[id] !== undefined && <span className="commerce-console-count">{counts[id]}</span>}</button>)}
+        </div>
+        {tabs.map(({ id }) => <div
+          key={id}
+          className="commerce-console-panel"
+          id={panelId(id)}
+          role="tabpanel"
+          aria-labelledby={tabId(id)}
+          hidden={activeTab !== id}
+          tabIndex={0}
+        >
+          {activeTab === id && (
+            id === 'hero' ? <CommerceHeroPanel directions={safeResult.heroDirections} index={heroIndex} onSelect={setHeroIndex}
+              copy={copyControl} onRerun={onRerunDirection ? () => onRerunDirection(safeResult.heroDirections[heroIndex], heroIndex) : undefined}
+              rerunDisabled={rerunDisabled} rerunDisabledReason={rerunDisabledReason} />
+              : id === 'detail' ? <CommerceDetailPanel frames={safeResult.detailFrames} index={selectedFrame} onSelect={setFrameIndex} copy={copyControl} />
+                : id === 'analysis' ? <CommerceAnalysisPanel result={safeResult} /> : <CommerceReviewPanel result={safeResult} />
+          )}
+        </div>)}
+      </div>
+    </div>
+    <div className="commerce-print-document" hidden>
+      <h2>{displayName}</h2>
+      {fullDocument.split('\n').slice(1).filter(Boolean).map((line, index) => {
+        const clean = line.replace(/\*\*([^*]+)\*\*/g, '$1')
+        if (clean.startsWith('### ')) return <h4 key={index}>{clean.slice(4)}</h4>
+        if (clean.startsWith('## ')) return <h3 key={index}>{clean.slice(3)}</h3>
+        return <p key={index}>{clean}</p>
+      })}
+    </div>
   </article>
 }

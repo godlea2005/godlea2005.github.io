@@ -236,7 +236,8 @@ describe('shared editorial page shells', () => {
     const main = container.querySelector('main')!
     expect(main).toHaveClass('editorial-page')
     const intro = main.querySelector('.editorial-page-intro')!
-    expect(within(intro as HTMLElement).getByText('AI COMMERCE STUDIO')).toBeVisible()
+    expect(within(intro as HTMLElement).getByRole('heading', { name: 'AI 电商视觉工作台', level: 1 })).toBeVisible()
+    expect(within(intro as HTMLElement).getByText('主图创意 · 详情分镜 · 作图提示词')).toBeVisible()
     expect(within(main).getAllByRole('heading', { level: 1 })).toHaveLength(1)
     expect(screen.getByRole('button', { name: /历史项目/ })).toBeInTheDocument()
     expect(screen.getByLabelText('产品名称')).toBeInTheDocument()

@@ -171,7 +171,11 @@ export function useCommerceRun({ repository, auth, authenticatedUserId, pollInte
     setCurrentProjectId(null)
     setHistoryRefreshKey((value) => value + 1)
     if (isCommerceResult(generation.resultData)) {
-      dispatch({ type: 'completed', result: generation.resultData, generation })
+      const input = attemptRef.current?.input
+      dispatch({
+        type: 'completed', result: generation.resultData, generation,
+        context: input && { key: generation.id, name: input.name, platform: input.platform },
+      })
       if (attemptRef.current) rerunBaseRef.current = { sourceId: generation.id || generation.projectId || 'current-generation', input: attemptRef.current.input }
     } else {
       dispatch({ type: 'completed', result: null, unavailable: '返回的方案数据不可用。请保留项目并稍后重试。', generation })
@@ -294,6 +298,9 @@ export function useCommerceRun({ repository, auth, authenticatedUserId, pollInte
             complete(completed, guard)
           } catch (readFailure) {
             if (!guardIsCurrent(guard)) return
+            // The run is accepted and complete; history must be able to read its result.
+            setCurrentProjectId(null)
+            setHistoryRefreshKey((value) => value + 1)
             dispatch({ type: 'completed', result: null, unavailable: `${errorFor(readFailure).message} 暂时无法读取方案，请从历史记录重试。` })
           }
         } else {
@@ -349,17 +356,41 @@ export function useCommerceRun({ repository, auth, authenticatedUserId, pollInte
     setDirectionNote('')
   }, [setActiveGenerationId, state.phase])
   const closeResult = useCallback(() => {
-    if (isCommerceRunBusy(state.phase)) dispatch({ type: 'presentation', value: { result: null, resultNotice: '', resultUnavailable: '' } })
-    else dispatch({ type: 'reset' })
-  }, [state.phase])
-  const selectHistoryResult = useCallback((result: CommerceResult, project: CommerceProject, generation: CommerceGeneration) => {
-    rerunBaseRef.current = { sourceId: generation.id, input: { mode: project.mode, name: project.name, platform: project.platform, ...project.inputData, files: [] } }
-    dispatch({ type: 'history-result-selected', result })
-    stateOwnerRef.current = authenticatedUserIdRef.current
+    const ownerId = authenticatedUserIdRef.current
+    const input = latestInputRef.current
+    if (ownerId && input) setDraftSeed((current) => ({ key: (current?.key ?? 0) + 1, ownerId, input }))
+    if (state.phase === 'completed' && !state.resultUnavailable) dispatch({ type: 'reset' })
+    else dispatch({ type: 'presentation', value: { result: null, resultContext: null, resultNotice: state.resultUnavailable ? '方案暂时不可用' : '' } })
+  }, [state.phase, state.resultUnavailable])
+  const startNewProject = useCallback(() => {
+    const ownerId = authenticatedUserIdRef.current
+    if (!ownerId || runningRef.current || pendingCleanupProjectIdRef.current || state.resultUnavailable || !['editing', 'completed'].includes(phaseRef.current)) return
+    latestInputRef.current = null
+    rerunBaseRef.current = null
+    attemptRef.current = null
+    setCurrentProjectId(null)
+    setDraftSeed((current) => ({ key: (current?.key ?? 0) + 1, ownerId, input: {} }))
     setDirectionNote('')
-  }, [])
+    dispatch({ type: 'reset' })
+  }, [state.resultUnavailable])
+  const selectHistoryResult = useCallback((result: CommerceResult, project: CommerceProject, generation: CommerceGeneration) => {
+    const ownerId = authenticatedUserIdRef.current
+    if (!ownerId || project.userId !== ownerId || generation.userId !== ownerId || generation.projectId !== project.id) return
+    const recovered = Boolean(state.resultUnavailable) && generation.id === generationIdRef.current
+    if (recovered) {
+      attemptRef.current = null
+      setLiveGeneration(generation)
+    }
+    rerunBaseRef.current = { sourceId: generation.id, input: { mode: project.mode, name: project.name, platform: project.platform, ...project.inputData, files: [] } }
+    dispatch({ type: 'history-result-selected', result, context: { key: generation.id, name: project.name, platform: project.platform }, recovered })
+    stateOwnerRef.current = ownerId
+    setDirectionNote('')
+  }, [state.resultUnavailable])
   const rerunDirection = useCallback((direction: HeroDirection, index: number) => {
-    if (isCommerceRunBusy(state.phase)) { setDirectionNote('当前方案仍在生成，请等待任务完成后再基于方向重做。'); return }
+    if (isCommerceRunBusy(state.phase) || state.resultUnavailable || pendingCleanupProjectIdRef.current) {
+      setDirectionNote('请先处理当前任务，再基于方向重做。')
+      return
+    }
     const source = rerunBaseRef.current
     if (!source || !authenticatedUserIdRef.current) { setDirectionNote('暂时无法恢复原产品资料，请从历史项目重新打开方案。'); return }
     const base = source.input
@@ -371,9 +402,9 @@ export function useCommerceRun({ repository, auth, authenticatedUserId, pollInte
     generationSequenceRef.current += 1
     setActiveGenerationId(null)
     attemptRef.current = null
-  }, [setActiveGenerationId, state.phase])
+  }, [setActiveGenerationId, state.phase, state.resultUnavailable])
 
   const visibleState = stateOwnerRef.current === authenticatedUserId ? state : initialCommerceRunState
   const cleanupLocked = Boolean(pendingCleanupProjectIdRef.current && attemptRef.current?.retryBlocked)
-  return { state: visibleState, busy: isCommerceRunBusy(visibleState.phase) || cleanupLocked, submit, retry, recoverAuthentication, resetForMaterialChange, captureDraft, closeResult, selectHistoryResult, rerunDirection, historyRefreshKey, currentProjectId, liveGeneration, draftSeed, directionNote }
+  return { state: visibleState, busy: isCommerceRunBusy(visibleState.phase) || cleanupLocked, submit, retry, recoverAuthentication, resetForMaterialChange, captureDraft, closeResult, startNewProject, selectHistoryResult, rerunDirection, historyRefreshKey, currentProjectId, liveGeneration, draftSeed, directionNote }
 }

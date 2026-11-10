@@ -1,18 +1,20 @@
 import type { CommerceRepositoryError } from './commerceErrors'
-import type { AssetUploadProgress, CommerceGeneration, CommerceResult } from './types'
+import type { AssetUploadProgress, CommerceGeneration, CommercePlatform, CommerceResult } from './types'
 
 export type CommerceRunPhase = 'editing' | 'validating-session' | 'creating-project' | 'uploading' | 'starting-generation' | 'generating' | 'recoverable-error' | 'auth-recovery' | 'terminal-error' | 'completed'
+export type CommerceResultContext = { key: string; name: string; platform: CommercePlatform }
 export type CommerceRunState = {
   phase: CommerceRunPhase
   progress: AssetUploadProgress | null
   error: CommerceRepositoryError | null
   result: CommerceResult | null
+  resultContext: CommerceResultContext | null
   resultNotice: string
   resultUnavailable: string
   generation: CommerceGeneration | null
   pollWarning: string
 }
-export const initialCommerceRunState: CommerceRunState = { phase: 'editing', progress: null, error: null, result: null, resultNotice: '', resultUnavailable: '', generation: null, pollWarning: '' }
+export const initialCommerceRunState: CommerceRunState = { phase: 'editing', progress: null, error: null, result: null, resultContext: null, resultNotice: '', resultUnavailable: '', generation: null, pollWarning: '' }
 const progressLabels = {
   'validating-session': '正在确认登录状态', 'creating-project': '正在建立项目',
   uploading: '正在上传图片', 'starting-generation': '正在启动分析', generating: 'AI 正在生成方案',
@@ -26,7 +28,7 @@ export const commerceRunPhaseLabel = (phase: CommerceRunPhase): string => progre
   completed: '方案生成完成',
 } as Record<Exclude<CommerceRunPhase, keyof typeof progressLabels>, string>)[phase as Exclude<CommerceRunPhase, keyof typeof progressLabels>]
 
-type PresentationFields = Pick<CommerceRunState, 'result' | 'resultNotice' | 'resultUnavailable' | 'pollWarning'>
+type PresentationFields = Pick<CommerceRunState, 'result' | 'resultContext' | 'resultNotice' | 'resultUnavailable' | 'pollWarning'>
 export type CommerceRunEvent =
   | { type: 'begin' }
   | { type: 'stage'; phase: keyof typeof progressLabels }
@@ -36,9 +38,9 @@ export type CommerceRunEvent =
   | { type: 'generation-started' }
   | { type: 'generation-update'; generation: CommerceGeneration }
   | { type: 'failed'; error: CommerceRepositoryError; recovery: 'retry' | 'reauthenticate' | 'restart' }
-  | { type: 'completed'; result: CommerceResult | null; unavailable?: string; generation?: CommerceGeneration }
+  | { type: 'completed'; result: CommerceResult | null; context?: CommerceResultContext; unavailable?: string; generation?: CommerceGeneration }
   | { type: 'presentation'; value: Partial<PresentationFields> }
-  | { type: 'history-result-selected'; result: CommerceResult }
+  | { type: 'history-result-selected'; result: CommerceResult; context: CommerceResultContext; recovered?: boolean }
   | { type: 'reset' }
 
 const legalStageTransitions: Partial<Record<CommerceRunPhase, ReadonlyArray<keyof typeof progressLabels>>> = {
@@ -59,8 +61,8 @@ export function commerceRunReducer(state: CommerceRunState, event: CommerceRunEv
     // A failure is deliberately terminal for the current phase. Later async callbacks
     // therefore cannot turn an error screen back into an uploading/generating screen.
     case 'failed': return { ...state, phase: event.recovery === 'reauthenticate' ? 'auth-recovery' : event.recovery === 'retry' ? 'recoverable-error' : 'terminal-error', error: event.error, pollWarning: '' }
-    case 'completed': return isCommerceRunBusy(state.phase) ? { ...state, phase: 'completed', error: null, result: event.result, resultNotice: event.result ? '方案生成完成' : '方案暂时不可用', resultUnavailable: event.unavailable ?? '', generation: event.generation ?? state.generation, pollWarning: '' } : state
-    case 'history-result-selected': return { ...state, result: event.result, resultNotice: '已打开历史方案', resultUnavailable: '' }
+    case 'completed': return isCommerceRunBusy(state.phase) ? { ...state, phase: 'completed', error: null, result: event.result, resultContext: event.context ?? null, resultNotice: event.result ? '方案生成完成' : '方案暂时不可用', resultUnavailable: event.unavailable ?? '', generation: event.generation ?? state.generation, pollWarning: '' } : state
+    case 'history-result-selected': return { ...state, result: event.result, resultContext: event.context, resultNotice: '已打开历史方案', resultUnavailable: event.recovered ? '' : state.resultUnavailable }
     case 'presentation': return { ...state, ...event.value }
     case 'reset': return initialCommerceRunState
   }

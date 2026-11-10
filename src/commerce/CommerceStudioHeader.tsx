@@ -4,6 +4,8 @@ type CommerceStudioHeaderProps = {
   accountLabel?: string;
   historyCount: number | null;
   onOpenHistory: () => void;
+  onNewProject?: () => void;
+  newProjectDisabled?: boolean;
 };
 
 export function CommerceStudioHeader({
@@ -12,15 +14,17 @@ export function CommerceStudioHeader({
   accountLabel,
   historyCount,
   onOpenHistory,
+  onNewProject,
+  newProjectDisabled = false,
 }: CommerceStudioHeaderProps) {
   return (
     <header className="commerce-studio-header">
-      <div>
-        <span>AI COMMERCE STUDIO</span>
+      <div className="commerce-studio-brand">
+        <span className="commerce-studio-mark" aria-hidden="true">✦</span>
+        <div>
         <h1>AI 电商视觉工作台</h1>
-        <p>
-          从产品事实到市场表达，把主图、详情分镜与作图提示词整理成一份可执行方案。
-        </p>
+        <p>主图创意 · 详情分镜 · 作图提示词</p>
+        </div>
       </div>
       <div className="commerce-studio-tools">
         <p>
@@ -28,16 +32,17 @@ export function CommerceStudioHeader({
           <strong>{creditsLabel}</strong>
         </p>
         {authenticated && (
-          <button type="button" onClick={onOpenHistory} aria-haspopup="dialog">
+          <button type="button" onClick={onOpenHistory} aria-haspopup="dialog" className="commerce-studio-history-button">
             历史项目 <span>{historyCount ?? "查看"}</span>
           </button>
         )}
-        {authenticated && (
-          <p className="commerce-account">
-            <span>账户</span>
-            <strong>{accountLabel || "已登录"}</strong>
-          </p>
+        {authenticated && onNewProject && (
+          <button type="button" className="commerce-studio-new" onClick={onNewProject} disabled={newProjectDisabled}
+            title={newProjectDisabled ? '请先处理当前任务' : undefined}>
+            <span aria-hidden="true">＋</span> 新建项目
+          </button>
         )}
+        {authenticated && accountLabel && <span className="sr-only">已通过 {accountLabel} 登录</span>}
       </div>
     </header>
   );

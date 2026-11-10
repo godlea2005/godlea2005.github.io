@@ -88,18 +88,39 @@ describe('commerce result presentation', () => {
   })
   afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks() })
 
-  it('renders the exact hierarchy, confidence text, three directions and Russian/Chinese copy pairing', () => {
-    const view = render(<CommerceResult result={result} />)
-    expect(Array.from(view.container.querySelectorAll('[data-result-section]')).map((node) => node.getAttribute('data-result-section'))).toEqual([
-      'confidence', 'audiences', 'selling-points', 'platform-strategy', 'hero-directions', 'detail-frames', 'canvas', 'fidelity', 'confirmations',
-    ])
-    expect(screen.getAllByRole('article', { name: /主图方向/ })).toHaveLength(3)
-    expect(screen.getAllByRole('article', { name: /详情分镜/ })).toHaveLength(8)
-    for (const label of ['已确认', 'AI 推测', '待确认']) expect(screen.getAllByText(label).length).toBeGreaterThan(0)
-    expect(screen.getByText('Тепло весь день')).toBeInTheDocument()
-    expect(screen.getByText('全天温暖')).toBeInTheDocument()
-    expect(screen.getAllByText('俄文文案')).toHaveLength(8)
-    expect(screen.getAllByText('中文解释')).toHaveLength(8)
+  it('opens directly on one hero direction and keeps each selection when tabs change', async () => {
+    render(<CommerceResult result={result} />)
+    const user = userEvent
+    const hero = screen.getByRole('tab', { name: /^主图/ })
+    const detail = screen.getByRole('tab', { name: /^详情/ })
+    expect(hero).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('heading', { name: '视觉方案' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '复制提示词' })).toHaveLength(1)
+    expect(screen.queryByRole('heading', { name: '平台策略' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /02.*主图方向 2/ }))
+    await user.click(screen.getByRole('button', { name: '复制提示词' }))
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith('image prompt 2')
+    hero.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(detail).toHaveFocus()
+    expect(detail).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('Тепло весь день', { selector: '[lang="ru"]' })).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: '详情分镜 1' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /08.*分镜目的 8/ }))
+    expect(screen.queryByRole('article', { name: '详情分镜 1' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '复制文案' }))
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith('俄文文案 8')
+    await user.click(screen.getByRole('button', { name: '复制整屏' }))
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith(expect.stringContaining('中文解释 8'))
+    await user.click(screen.getByRole('tab', { name: /^分析/ }))
+    expect(screen.getByRole('heading', { name: '平台策略' })).toBeInTheDocument()
+    expect(screen.getByText('AI 推测')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: /^核对/ }))
+    expect(screen.getByText('确认内胆材质')).toBeInTheDocument()
+    await user.click(hero)
+    expect(screen.getByRole('heading', { name: '主图方向 2' })).toBeInTheDocument()
+    await user.click(detail)
+    expect(screen.getByRole('article', { name: '详情分镜 8' })).toBeInTheDocument()
   })
 
   it('copies prompts and a clean whole-result document without internal metadata', async () => {
@@ -120,7 +141,7 @@ describe('commerce result presentation', () => {
   it('keeps clipboard feedback isolated and makes failure actionable', async () => {
     vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(new Error('denied')).mockResolvedValue(undefined)
     render(<CommerceResult result={result} />)
-    const buttons = screen.getAllByRole('button', { name: '复制提示词' })
+    const buttons = [screen.getByRole('button', { name: '复制提示词' }), screen.getByRole('button', { name: '复制负面提示词' })]
     await userEvent.click(buttons[0])
     expect(await screen.findByRole('alert')).toHaveTextContent('复制失败，请手动选择并复制')
     expect(within(buttons[1].parentElement!).queryByText('复制失败')).not.toBeInTheDocument()
@@ -128,18 +149,43 @@ describe('commerce result presentation', () => {
     expect(within(buttons[1].parentElement!).getByRole('status')).toHaveTextContent('已复制')
   })
 
+  it('offers a selectable complete export when copying the whole document is denied', async () => {
+    vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(new Error('denied'))
+    render(<CommerceResult result={result} />)
+    await userEvent.click(screen.getByRole('button', { name: '复制整套方案' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('下方手动复制')
+    const exportField = screen.getByRole('textbox', { name: '整套方案文本' })
+    expect(exportField).toHaveAttribute('readonly')
+    expect((exportField as HTMLTextAreaElement).value).toContain('确认内胆材质')
+  })
+
   it('ignores stale clipboard settlements when copy requests finish in reverse order', async () => {
     const first = deferred<void>()
     const second = deferred<void>()
     vi.mocked(navigator.clipboard.writeText).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     render(<CommerceResult result={result} />)
-    const buttons = screen.getAllByRole('button', { name: '复制提示词' })
+    const buttons = [screen.getByRole('button', { name: '复制提示词' }), screen.getByRole('button', { name: '复制负面提示词' })]
     fireEvent.click(buttons[0])
     fireEvent.click(buttons[1])
     await act(async () => second.resolve())
     expect(within(buttons[1].parentElement!).getByRole('status')).toHaveTextContent('已复制')
     await act(async () => first.reject(new Error('late denial')))
     expect(within(buttons[1].parentElement!).getByRole('status')).toHaveTextContent('已复制')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('resets panel selection and ignores old copy feedback when the project changes', async () => {
+    const pending = deferred<void>()
+    vi.mocked(navigator.clipboard.writeText).mockReturnValueOnce(pending.promise)
+    const view = render(<CommerceResult result={result} project={{ key: 'A', name: '项目 A', platform: 'ozon' }} />)
+    await userEvent.click(screen.getByRole('button', { name: /02.*主图方向 2/ }))
+    fireEvent.click(screen.getByRole('button', { name: '复制提示词' }))
+    await userEvent.click(screen.getByRole('tab', { name: /^详情/ }))
+    view.rerender(<CommerceResult result={result} project={{ key: 'B', name: '项目 B', platform: 'wildberries' }} />)
+    await act(async () => pending.reject(new Error('late clipboard failure')))
+    expect(screen.getByRole('heading', { name: '项目 B' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /^主图/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('heading', { name: '主图方向 1' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
@@ -181,12 +227,17 @@ describe('commerce result presentation', () => {
     const onRerunDirection = vi.fn()
     const onPrint = vi.fn()
     render(<CommerceResult result={result} onRerunDirection={onRerunDirection} onPrint={onPrint} />)
-    await userEvent.click(screen.getAllByRole('button', { name: '基于此方向重做' })[1])
+    await userEvent.click(screen.getByRole('button', { name: /02.*主图方向 2/ }))
+    await userEvent.click(screen.getByRole('button', { name: '基于此方向重做' }))
     expect(onRerunDirection).toHaveBeenCalledWith(result.heroDirections[1], 1)
     expect(onRerunDirection).toHaveBeenCalledTimes(1)
     await userEvent.click(screen.getByRole('button', { name: '打印方案' }))
     expect(onPrint).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('article', { name: 'AI 电商视觉方案' })).toHaveClass('commerce-result-printable')
+    const print = document.querySelector('.commerce-print-document')
+    expect(print).toHaveTextContent('negative prompt 3')
+    expect(print).toHaveTextContent('中文解释 8')
+    expect(print).toHaveTextContent('确认内胆材质')
   })
 })
 
@@ -314,6 +365,7 @@ describe('completed generation integration', () => {
     await advanceToConfirmation()
     await userEvent.click(screen.getByRole('button', { name: '生成视觉方案' }))
     expect(await screen.findByRole('article', { name: 'AI 电商视觉方案' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '保温杯' })).toBeInTheDocument()
     expect(repository.getGeneration).toHaveBeenCalled()
   })
 
@@ -330,6 +382,60 @@ describe('completed generation integration', () => {
     expect(await screen.findByRole('article', { name: 'AI 电商视觉方案' })).toBeInTheDocument()
     expect(repository.getGeneration).toHaveBeenCalledWith('generation-1')
     expect(repository.getGeneration).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens history with the stored project title and returns to the current draft without resubmitting', async () => {
+    const repository = makeRepository()
+    render(<CommerceStudioPage repository={repository} />)
+    await userEvent.type(screen.getByLabelText('产品名称'), '尚未提交的米桶')
+    await openHistoryResult('保温杯')
+    expect(screen.getByRole('heading', { name: '保温杯' })).toHaveFocus()
+    expect(screen.getByRole('tab', { name: /^主图/ })).toHaveAttribute('aria-selected', 'true')
+    await userEvent.click(screen.getByRole('button', { name: '返回编辑' }))
+    expect(await screen.findByDisplayValue('尚未提交的米桶')).toBeInTheDocument()
+    expect(repository.createProject).not.toHaveBeenCalled()
+    expect(repository.startGeneration).not.toHaveBeenCalled()
+  })
+
+  it('preserves the unreadable completed state through an intervening history view', async () => {
+    const liveProject = project({ id: 'live-project', name: '新米桶' })
+    const liveGeneration = generation({ id: 'accepted-live', projectId: liveProject.id })
+    const repository = makeRepository({
+      startGeneration: vi.fn().mockResolvedValue({ generationId: liveGeneration.id, status: 'completed' }),
+      getGeneration: vi.fn().mockRejectedValue(new Error('暂时读取失败')),
+      createProject: vi.fn().mockResolvedValue(liveProject),
+      listProjects: vi.fn().mockResolvedValue([project(), liveProject]),
+      listGenerations: vi.fn().mockResolvedValue([generation(), liveGeneration]),
+    })
+    render(<CommerceStudioPage repository={repository} />)
+    await userEvent.type(screen.getByLabelText('产品名称'), '新米桶')
+    await userEvent.upload(screen.getByLabelText('上传产品图'), new File(['x'], 'new.png', { type: 'image/png' }))
+    await advanceToConfirmation()
+    await userEvent.click(screen.getByRole('button', { name: '生成视觉方案' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('暂时无法读取方案')
+    await openHistoryResult('保温杯')
+    expect(screen.getByRole('button', { name: '新建项目' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: '返回编辑' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('暂时无法读取方案')
+    expect(screen.getByRole('button', { name: '返回修改资料' })).toBeInTheDocument()
+    await openHistoryResult('新米桶')
+    expect(screen.getByRole('heading', { name: '新米桶' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新建项目' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: '返回编辑' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(repository.startGeneration).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes a previous account’s open history and cannot open an unowned result', async () => {
+    const repository = makeRepository()
+    const view = render(<CommerceStudioPage repository={repository} />)
+    await userEvent.click(screen.getByRole('button', { name: /历史项目/ }))
+    expect(await screen.findByRole('button', { name: '查看 保温杯 方案' })).toBeInTheDocument()
+    authMock.useAuth.mockReturnValue(auth('user-b'))
+    view.rerender(<CommerceStudioPage repository={repository} />)
+    expect(screen.queryByRole('dialog', { name: '历史项目' })).not.toBeInTheDocument()
+    await openHistoryResult('保温杯')
+    expect(screen.queryByRole('article', { name: 'AI 电商视觉方案' })).not.toBeInTheDocument()
   })
 
   it.each([
@@ -358,7 +464,8 @@ describe('completed generation integration', () => {
   it('keeps the 390px result structure single-column-ready and marks actions/history as print-hidden', async () => {
     const view = render(<CommerceResult result={result} />)
     expect(view.container.querySelector('.commerce-hero-directions')).toBeInTheDocument()
-    expect(view.container.querySelector('.commerce-detail-frames')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: /^详情/ }))
+    expect(screen.getByLabelText('选择分镜')).toBeInTheDocument()
     expect(view.container.querySelector('.commerce-result-actions')).toHaveClass('commerce-print-hidden')
     const history = render(<CommerceHistory repository={makeRepository()} onSelectResult={vi.fn()} />)
     expect(history.container.querySelector('.commerce-history')).toHaveClass('commerce-print-hidden')
@@ -418,6 +525,7 @@ describe('completed generation integration', () => {
     await userEvent.click(screen.getByRole('button', { name: '生成视觉方案' }))
     await openHistoryResult('旧商品')
     expect(screen.getAllByRole('button', { name: '基于此方向重做' })[0]).toBeDisabled()
+    expect(screen.getByRole('button', { name: '新建项目' })).toBeDisabled()
     expect(repository.startGeneration).toHaveBeenCalledTimes(1)
   })
 
