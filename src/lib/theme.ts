@@ -2,10 +2,33 @@ export type Theme = 'dark' | 'light'
 export type ThemePreference = Theme | 'system'
 
 const key = 'wenhao-theme'
+const promptKey = 'wenhao-theme-prompt-dismissed'
+
+function readStorage(name: 'localStorage' | 'sessionStorage', storageKey: string) {
+  try { return window[name].getItem(storageKey) } catch { return null }
+}
+
+function writeStorage(name: 'localStorage' | 'sessionStorage', storageKey: string, value: string) {
+  try { window[name].setItem(storageKey, value) } catch { /* Keep the current in-memory choice. */ }
+}
+
+export function saveThemePreference(preference: ThemePreference) {
+  writeStorage('localStorage', key, preference)
+}
+
+export function shouldOfferSystemTheme() {
+  return getInitialPreference() !== 'system'
+    && readStorage('localStorage', promptKey) !== '1'
+    && readStorage('sessionStorage', promptKey) !== '1'
+}
+
+export function dismissSystemThemeOffer(permanent: boolean) {
+  writeStorage(permanent ? 'localStorage' : 'sessionStorage', promptKey, '1')
+}
 
 export function getInitialPreference(): ThemePreference {
-  const saved = window.localStorage.getItem(key)
-  return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'dark'
+  const saved = readStorage('localStorage', key)
+  return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'light'
 }
 
 export function resolveTheme(preference: ThemePreference): Theme {
@@ -20,5 +43,5 @@ export function getInitialTheme(): Theme {
 export function applyTheme(theme: Theme, persist = true) {
   document.documentElement.dataset.theme = theme
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0b0d10' : '#f4f5f6')
-  if (persist) window.localStorage.setItem(key, theme)
+  if (persist) saveThemePreference(theme)
 }

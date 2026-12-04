@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { CommerceAnalysisPanel, CommerceDetailPanel, CommerceHeroPanel, CommerceReviewPanel, confidenceLabels } from './CommerceResultPanels'
 import type { CommerceResultContext } from './commerceRunMachine'
 import type { CommercePlatform, CommerceResult as CommerceResultData, HeroDirection } from './types'
@@ -165,10 +165,6 @@ function CommerceResultView({ result, project, notice, onBack, onRerunDirection,
     }
   }
 
-  const feedback = (key: string) => copyState?.key === key
-    ? <span className="commerce-copy-feedback" role={copyState.kind === 'error' ? 'alert' : 'status'}>{copyState.message}</span>
-    : null
-
   const displayName = project?.name.trim() ? publicText(project.name) : '视觉方案'
   const tabId = (id: ResultTab) => `${scopeId}-tab-${id}`
   const panelId = (id: ResultTab) => `${scopeId}-panel-${id}`
@@ -182,12 +178,21 @@ function CommerceResultView({ result, project, notice, onBack, onRerunDirection,
     tabRefs.current[next]?.focus()
   }
 
-  const copyControl = (key: string, label: string, value: string, primary = false) =>
-    <div className="commerce-console-copy">
-      <button type="button" data-primary={primary || undefined} onClick={() => void copy(key, value)}>{label}</button>
-      {feedback(key)}
+  const copyControl = (key: string, label: string, value: string, primary = false) => {
+    const feedback = copyState?.key === key ? copyState : null
+    const copied = feedback?.kind === 'success'
+    return <div className="commerce-console-copy">
+      <button type="button" className="commerce-console-copy-button" aria-label={label}
+        data-primary={primary || undefined} data-copied={copied || undefined} onClick={() => void copy(key, value)}>
+        <span aria-hidden="true" className="commerce-copy-label">{label}</span>
+        <span aria-hidden="true" className="commerce-copy-success">✓ 已复制</span>
+      </button>
+      <span className="sr-only" role="status">{copied ? feedback.message : ''}</span>
+      {feedback?.kind === 'error' && <span className="commerce-copy-feedback" role="alert">{feedback.message}</span>}
     </div>
+  }
 
+  const tabMarkerStyle = { '--console-active-tab': tabs.findIndex(({ id }) => id === activeTab) } as CSSProperties
   const counts: Partial<Record<ResultTab, number>> = { hero: safeResult.heroDirections.length, detail: safeResult.detailFrames.length, review: safeResult.pendingConfirmations.length }
   const selectedFrame = Math.min(frameIndex, Math.max(0, safeResult.detailFrames.length - 1))
   return <article className="commerce-result commerce-result-printable" aria-label="AI 电商视觉方案">
@@ -212,7 +217,7 @@ function CommerceResultView({ result, project, notice, onBack, onRerunDirection,
         </label>}
 
       <div className="commerce-console-workspace">
-        <div className="commerce-console-tabs" role="tablist" aria-label="方案内容">
+        <div className="commerce-console-tabs" role="tablist" aria-label="方案内容" style={tabMarkerStyle}>
           {tabs.map(({ id, label }, index) => <button
             key={id}
             ref={(node) => { tabRefs.current[index] = node }}

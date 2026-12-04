@@ -1,8 +1,17 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
-import { applyTheme, getInitialPreference, resolveTheme, type ThemePreference } from './theme'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
+import { applyTheme, dismissSystemThemeOffer, getInitialPreference, resolveTheme, saveThemePreference, shouldOfferSystemTheme, type ThemePreference } from './theme'
 
 export function useThemePreference() {
-  const [preference, setPreference] = useState<ThemePreference>(getInitialPreference)
+  const [preference, updatePreference] = useState<ThemePreference>(getInitialPreference)
+  const [showThemePrompt, setShowThemePrompt] = useState(shouldOfferSystemTheme)
+  const dismissThemePrompt = useCallback((permanent: boolean) => {
+    dismissSystemThemeOffer(permanent)
+    setShowThemePrompt(false)
+  }, [])
+  const setPreference = useCallback((next: ThemePreference) => {
+    updatePreference(next)
+    dismissThemePrompt(next === 'system')
+  }, [dismissThemePrompt])
   const [systemTheme, setSystemTheme] = useState(() => resolveTheme('system'))
   useEffect(() => {
     const media = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
@@ -13,6 +22,6 @@ export function useThemePreference() {
   }, [])
   const theme = preference === 'system' ? systemTheme : preference
   useLayoutEffect(() => { applyTheme(theme, false) }, [theme])
-  useEffect(() => { window.localStorage.setItem('wenhao-theme', preference) }, [preference])
-  return { theme, preference, setPreference }
+  useEffect(() => { saveThemePreference(preference) }, [preference])
+  return { theme, preference, setPreference, showThemePrompt, dismissThemePrompt }
 }

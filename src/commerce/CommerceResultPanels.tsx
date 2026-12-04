@@ -38,7 +38,7 @@ export function CommerceHeroPanel({ directions, index, onSelect, copy, onRerun, 
     </div>
     <article className="commerce-hero-active" aria-label={`主图方向 ${index + 1}`}>
       <div className="commerce-console-panel-heading">
-        <div><h3>{direction.title}</h3><p>{direction.rationale}</p></div>
+        <div key={index} className="commerce-console-fresh-text"><h3>{direction.title}</h3><p>{direction.rationale}</p></div>
         {onRerun && <div className="commerce-console-rerun">
           <button type="button" disabled={rerunDisabled} onClick={onRerun}>基于此方向重做</button>
           {rerunDisabled && <small>{rerunDisabledReason}</small>}
@@ -47,11 +47,11 @@ export function CommerceHeroPanel({ directions, index, onSelect, copy, onRerun, 
       <div className="commerce-console-prompt-grid">
         <section className="commerce-console-card commerce-console-prompt">
           <header><h4>正向提示词</h4>{copy(`hero-${index}-prompt`, '复制提示词', direction.imagePrompt, true)}</header>
-          <p>{direction.imagePrompt}</p>
+          <p key={index} className="commerce-console-fresh-text">{direction.imagePrompt}</p>
         </section>
         <section className="commerce-console-card commerce-console-prompt">
           <header><h4>负面提示词</h4>{copy(`hero-${index}-negative`, '复制负面提示词', direction.negativePrompt)}</header>
-          <p>{direction.negativePrompt}</p>
+          <p key={index} className="commerce-console-fresh-text">{direction.negativePrompt}</p>
         </section>
       </div>
       <details className="commerce-console-disclosure">
@@ -95,17 +95,19 @@ export function CommerceDetailPanel({ frames, index, onSelect, copy }: {
       </select>
     </div>
     <article className="commerce-console-card commerce-console-frame" aria-label={`详情分镜 ${frame.order}`}>
-      <header><div><span className="commerce-console-eyebrow">第 {orderLabel(frame.order)} 屏 / 共 {frames.length} 屏</span><h3>{frame.purpose}</h3></div>
+      <header><div key={index} className="commerce-console-fresh-text"><span className="commerce-console-eyebrow">第 {orderLabel(frame.order)} 屏 / 共 {frames.length} 屏</span><h3>{frame.purpose}</h3></div>
         {copy(`frame-${index}-all`, '复制整屏', detailFrameToText(frame))}
       </header>
       <div className="commerce-console-frame-content">
-        <section><h4>画面说明</h4><p>{frame.visual}</p></section>
+        <section><h4>画面说明</h4><p key={index} className="commerce-console-fresh-text">{frame.visual}</p></section>
         <section className="commerce-console-card commerce-console-frame-copy">
           <header><h4>{frame.copyTranslation ? '俄文文案' : '画面文案'}</h4>{copy(`frame-${index}-copy`, '复制文案', frame.copy, true)}</header>
-          <p lang={frame.copyTranslation ? 'ru' : undefined}>{frame.copy}</p>
-          {frame.copyTranslation && <p className="commerce-console-muted">中文解释：{frame.copyTranslation}</p>}
+          <div key={index} className="commerce-console-fresh-text">
+            <p lang={frame.copyTranslation ? 'ru' : undefined}>{frame.copy}</p>
+            {frame.copyTranslation && <p className="commerce-console-muted">中文解释：{frame.copyTranslation}</p>}
+          </div>
         </section>
-        <section><h4>衔接到下一屏</h4><p>{frame.transition}</p></section>
+        <section><h4>衔接到下一屏</h4><p key={index} className="commerce-console-fresh-text">{frame.transition}</p></section>
       </div>
     </article>
   </div>

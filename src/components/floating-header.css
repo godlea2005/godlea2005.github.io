@@ -99,3 +99,59 @@
   .floating-brand strong, .floating-brand i { display: none; }
   .floating-brand-avatar { width: 44px; height: 44px; margin: 0; }
 }
+
+/* Keep the grid and controls mounted: only their visual positions converge.
+   Do not transform card-nav-wrap: its mobile drawer is viewport-fixed. */
+.floating-header > .card-nav-wrap { left: 0; }
+.floating-header.is-docked > .floating-brand {
+  transform: translateX(var(--header-fold-distance, 0px));
+}
+.floating-header.is-docked > .floating-actions {
+  transform: translateX(calc(-1 * var(--header-fold-distance, 0px)));
+}
+.floating-header.is-docked > .card-nav-wrap { left: var(--header-nav-offset, 0px); }
+/* The trigger joins the group, but the wide dropdown stays viewport-centered. */
+@media (min-width: 901px) {
+  .floating-header.is-docked .card-nav { left: calc(50% - var(--header-nav-offset, 0px)); }
+}
+@media (max-width: 600px) {
+  /* Undo only the parent's horizontal travel for the narrow-screen popover.
+     Its arrow still points at the moved settings trigger. */
+  .floating-header.is-docked .settings-panel { right: calc(-1 * var(--header-fold-distance, 0px)); }
+  .floating-header.is-docked .settings-panel::before { right: calc(var(--settings-control-width) / 2 + var(--header-fold-distance, 0px) - 7px); }
+}
+.floating-header.is-docked {
+  --header-control-surface: color-mix(in srgb, var(--panel) 56%, transparent);
+  --header-glass-edge: color-mix(in srgb, var(--ink) 12%, transparent);
+  --header-glass-sheen: #ffffff5c;
+}
+[data-theme="dark"] .floating-header.is-docked {
+  --header-control-surface: color-mix(in srgb, var(--panel) 68%, transparent);
+  --header-glass-edge: #ffffff26;
+  --header-glass-sheen: #ffffff16;
+}
+.floating-header.is-docked .floating-brand,
+.floating-header.is-docked .card-nav-trigger,
+.floating-header.is-docked .floating-actions .settings-trigger {
+  border: 1px solid var(--header-glass-edge);
+  background: linear-gradient(145deg, var(--header-glass-sheen), transparent 64%), var(--header-control-surface);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+  box-shadow: inset 0 1px 0 var(--header-glass-sheen), 0 8px 28px #00000012;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .floating-header.is-docked,
+  [data-theme] .floating-header.is-docked { --header-control-surface: color-mix(in srgb, var(--panel) 94%, transparent); }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .floating-header > .floating-brand,
+  .floating-header > .floating-actions {
+    transition: transform .56s cubic-bezier(.22,.82,.26,1);
+  }
+  .floating-header > .card-nav-wrap { transition: left .56s cubic-bezier(.22,.82,.26,1); }
+  .floating-header .floating-brand,
+  .floating-header .card-nav-trigger,
+  .floating-header .floating-actions .settings-trigger {
+    transition: transform .56s cubic-bezier(.22,.82,.26,1), background .4s ease, border-color .4s ease, box-shadow .4s ease;
+  }
+}

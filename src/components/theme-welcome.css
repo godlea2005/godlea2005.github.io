@@ -1,0 +1,35 @@
+.theme-welcome {
+  position: fixed;
+  z-index: 40;
+  left: max(20px, env(safe-area-inset-left));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  width: min(384px, calc(100% - 40px));
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--editorial-surface-shadow);
+}
+.theme-welcome-heading { display: flex; align-items: center; gap: 10px; }
+.theme-welcome-heading > span { color: var(--accent); font-size: 24px; line-height: 1; }
+.theme-welcome-heading h2 { font-size: 15px; margin: 0; letter-spacing: .03em; }
+.theme-welcome p { font-size: 14px; line-height: 1.7; margin: 12px 0 4px; }
+.theme-welcome small { color: var(--muted); font-size: 12px; }
+.theme-welcome-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; }
+.theme-welcome label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.theme-welcome input { margin: 0; accent-color: var(--accent); width: 16px; height: 16px; }
+.theme-welcome-actions { display: flex; gap: 6px; }
+.theme-welcome button { min-height: 44px; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--ink); font-size: 12px; cursor: pointer; }
+.theme-welcome button:hover { background: var(--bg2); }
+.theme-welcome button.theme-welcome-accept { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.theme-welcome button:focus-visible, .theme-welcome input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media screen and (prefers-reduced-motion: no-preference) {
+  .theme-welcome { animation: theme-welcome-in 180ms ease-out both; }
+  @keyframes theme-welcome-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+}
+@media (max-width: 420px) {
+  /* Clear the fixed music launcher instead of hiding either control. */
+  .theme-welcome { left: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); width: calc(100% - 24px); padding: 18px; }
+}
+@media print { .theme-welcome { display: none; } }

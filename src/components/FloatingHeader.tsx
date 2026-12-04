@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { navigationGroups } from '../content/navigation'
 import type { Theme, ThemePreference } from '../lib/theme'
+import { useHeaderDocking } from '../lib/useHeaderDocking'
 import { CardNav } from './CardNav'
 import { SiteSearchDialog } from './SiteSearchDialog'
 import { SiteSettings } from './SiteSettings'
@@ -22,6 +23,8 @@ export function FloatingHeader({ theme, pageHash, onToggleTheme, themePreference
   const [announcementOpen, setAnnouncementOpen] = useState(false)
   const [navigationOpen, setNavigationOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const headerRef = useRef<HTMLElement>(null)
+  const { docked, style: dockingStyle } = useHeaderDocking(headerRef, navigationOpen || settingsOpen || searchOpen || announcementOpen)
   const groups = useMemo(() => isAdmin ? navigationGroups.map((group) => group.id === 'connect'
     ? { ...group, destinations: [...group.destinations, { title: '管理后台', href: '#commerce-admin', detail: '运营与服务管理' }] }
     : group) : navigationGroups, [isAdmin])
@@ -55,7 +58,7 @@ export function FloatingHeader({ theme, pageHash, onToggleTheme, themePreference
   }, [isAdmin, pageHash])
 
   return <>
-    <header className="floating-header">
+    <header ref={headerRef} className={`floating-header${docked ? ' is-docked' : ''}`} style={dockingStyle}>
       <a className="floating-brand" href="#top" aria-label="文昊，回到首页">
         <img className="floating-brand-avatar" src="/wenhao-avatar.png" alt="" width="36" height="36" /><strong>WENHAO</strong><i aria-hidden="true">.</i>
       </a>

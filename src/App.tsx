@@ -6,6 +6,7 @@ import { RouteScrollBoundary } from './components/RouteScrollBoundary'
 import { GlobalMusicDock } from './music/GlobalMusicDock'
 import { isSiteSubpageRoute, parseSiteRoute } from './lib/siteRoutes'
 import { useThemePreference } from './lib/useThemePreference'
+import { ThemeWelcome } from './components/ThemeWelcome'
 import { createHeavyLazyRoute, isHeavyRouteId } from './lib/heavyRouteLoading'
 import { RouteLoadingScreen } from './components/RouteLoadingScreen'
 
@@ -25,7 +26,7 @@ const resolvePageHash = () => {
 }
 
 function App() {
-  const { theme, preference, setPreference } = useThemePreference()
+  const { theme, preference, setPreference, showThemePrompt, dismissThemePrompt } = useThemePreference()
   const [pageHash, setPageHash] = useState(resolvePageHash)
   const route = parseSiteRoute(pageHash)
   const musicPage = route.kind === 'static' && route.page === 'music'
@@ -59,6 +60,7 @@ function App() {
     <div className={`site-shell${!subpage ? ' is-home' : ''}${commercePage || commerceAdminPage ? ' is-commerce' : ''}`}>
       <FloatingHeader theme={theme} themePreference={preference} onThemePreferenceChange={setPreference} pageHash={pageHash} onToggleTheme={toggleTheme} />
       <TargetCursor />
+      {showThemePrompt && <ThemeWelcome onAccept={() => setPreference('system')} onDismiss={dismissThemePrompt} />}
 
       <RouteLoadingScreen key={heavyRoute ?? 'non-heavy'} route={heavyRoute} />
       <Suspense fallback={heavyRoute ? null : <main className="route-loading-inline" role="status" aria-live="polite">载入现场笔记</main>}>

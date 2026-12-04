@@ -149,6 +149,20 @@ describe('commerce result presentation', () => {
     expect(within(buttons[1].parentElement!).getByRole('status')).toHaveTextContent('已复制')
   })
 
+  it('shows successful copy in place and keeps the same action available', async () => {
+    render(<CommerceResult result={result} />)
+    const button = screen.getByRole('button', { name: '复制提示词' })
+    expect(button).not.toHaveAttribute('data-copied')
+    await userEvent.click(button)
+    expect(button).toHaveAttribute('data-copied', 'true')
+    expect(button).toHaveTextContent('✓ 已复制')
+    expect(button).toHaveFocus()
+    expect(screen.getByRole('button', { name: '复制提示词' })).toBe(button)
+    expect(within(button.parentElement!).getByRole('status')).toHaveTextContent('已复制')
+    await userEvent.click(button)
+    expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(2)
+  })
+
   it('offers a selectable complete export when copying the whole document is denied', async () => {
     vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(new Error('denied'))
     render(<CommerceResult result={result} />)
